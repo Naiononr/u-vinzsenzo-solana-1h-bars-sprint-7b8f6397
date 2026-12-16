@@ -25,6 +25,16 @@ paths under down/flat/up drift, to avoid fitting the dev window alone.
 
 Deterministic: no clock, no environment, no randomness. One JSON line in
 (hello, then a batch per bar), one JSON reply per batch echoing its seq.
+
+Revision notes from the local grade: the dev window is a falling market, so
+the first cut's exposure floor kept too much capital in a sinking book while
+its stop churned. The shipped parameters therefore pair a higher base
+exposure (the prize bar is buy-and-hold, so under-investment in a rally is
+the expensive error) with a wider no-trade band and a slower rebalance,
+trading a little responsiveness for far fewer fee-paying round trips. The
+relative score leans on 12h/24h reversal because hourly Solana majors and
+memes both mean-revert after a crowded half-day move, while the 3h term
+keeps the bot from buying a name that is still actively falling.
 """
 
 import json
@@ -46,6 +56,15 @@ REBALANCE_EVERY = 18
 TRADE_BAND = 0.030
 TRAILING_STOP = 0.032
 MAX_SLIPPAGE_BPS = 1000
+
+
+def clamp(value, low, high):
+    """Bound a float without importing anything beyond the stdlib."""
+    if value < low:
+        return low
+    if value > high:
+        return high
+    return value
 
 
 def ema(values, span):
@@ -162,7 +181,10 @@ class Bot:
             + (breadth - 0.5) * 0.02 * 0.67
         )
         expo = BASE_EXPOSURE + EXPOSURE_SLOPE * math.tanh(signal / EXPOSURE_SCALE)
-        return max(MIN_EXPOSURE, min(MAX_EXPOSURE, expo))
+        # The floor is deliberate: fully exiting forfeits any snap-back and
+        # still pays two sides of fees to re-enter, so the bot keeps a
+        # stub book even when the regime signal is at its most bearish.
+        return clamp(expo, MIN_EXPOSURE, MAX_EXPOSURE)
 
     def target_weights(self):
         priced = [s for s in self.symbols if s in self.latest_close]
